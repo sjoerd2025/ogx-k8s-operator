@@ -123,6 +123,12 @@ func expandRemoteInferenceProviders(remote *ogxiov1beta1.InferenceRemoteProvider
 	for _, p := range remote.Watsonx {
 		providers = append(providers, expandWatsonxProvider(p))
 	}
+	for _, p := range remote.Gemini {
+		providers = append(providers, expandGeminiProvider(p))
+	}
+	for _, p := range remote.Anthropic {
+		providers = append(providers, expandAnthropicProvider(p))
+	}
 	return providers
 }
 
@@ -281,6 +287,38 @@ func expandWatsonxProvider(p ogxiov1beta1.WatsonxProvider) ConfigProvider {
 	return ConfigProvider{
 		ProviderID:   p.DeriveID(),
 		ProviderType: "remote::watsonx",
+		Config:       cfg,
+	}
+}
+
+func expandGeminiProvider(p ogxiov1beta1.GeminiProvider) ConfigProvider {
+	cfg := map[string]interface{}{
+		"api_key": envVarRef(p.DeriveID(), "API_KEY"),
+	}
+	if p.Endpoint != "" {
+		cfg["base_url"] = p.Endpoint
+	}
+	applyCommonInferenceConfig(cfg, p.RemoteInferenceCommonConfig)
+
+	return ConfigProvider{
+		ProviderID:   p.DeriveID(),
+		ProviderType: "remote::gemini",
+		Config:       cfg,
+	}
+}
+
+func expandAnthropicProvider(p ogxiov1beta1.AnthropicProvider) ConfigProvider {
+	cfg := map[string]interface{}{
+		"api_key": envVarRef(p.DeriveID(), "API_KEY"),
+	}
+	if p.Endpoint != "" {
+		cfg["base_url"] = p.Endpoint
+	}
+	applyCommonInferenceConfig(cfg, p.RemoteInferenceCommonConfig)
+
+	return ConfigProvider{
+		ProviderID:   p.DeriveID(),
+		ProviderType: "remote::anthropic",
 		Config:       cfg,
 	}
 }

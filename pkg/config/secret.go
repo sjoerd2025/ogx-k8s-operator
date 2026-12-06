@@ -58,6 +58,9 @@ func collectSecretRefsRaw(spec *ogxiov1beta1.OGXServerSpec) []corev1.EnvVar {
 	if spec.Storage != nil {
 		envVars = append(envVars, collectStorageSecrets(spec.Storage)...)
 	}
+	if len(spec.Connectors) > 0 {
+		envVars = append(envVars, collectConnectorSecrets(spec.Connectors)...)
+	}
 	return envVars
 }
 
@@ -130,6 +133,12 @@ func collectRemoteInferenceSecrets(remote *ogxiov1beta1.InferenceRemoteProviders
 		envVars = append(envVars, collectBedrockSecrets(p)...)
 	}
 	for _, p := range remote.Watsonx {
+		envVars = append(envVars, secretToEnvVar(p.DeriveID(), "API_KEY", p.APIKey))
+	}
+	for _, p := range remote.Gemini {
+		envVars = append(envVars, secretToEnvVar(p.DeriveID(), "API_KEY", p.APIKey))
+	}
+	for _, p := range remote.Anthropic {
 		envVars = append(envVars, secretToEnvVar(p.DeriveID(), "API_KEY", p.APIKey))
 	}
 	for _, p := range remote.Custom {
@@ -321,7 +330,45 @@ func collectStorageSecrets(storage *ogxiov1beta1.StateStorageSpec) []corev1.EnvV
 			},
 		})
 	}
+	if storage.SQL != nil && storage.SQL.Password != nil {
+		envVars = append(envVars, corev1.EnvVar{
+			Name: fmt.Sprintf("%s_STORAGE_SQL_PASSWORD", envVarPrefix),
+			ValueFrom: &corev1.EnvVarSource{
+				SecretKeyRef: &corev1.SecretKeySelector{
+					LocalObjectReference: corev1.LocalObjectReference{Name: storage.SQL.Password.Name},
+					Key:                  storage.SQL.Password.Key,
+				},
+			},
+		})
+	}
 	return envVars
+}
+
+func collectConnectorSecrets(connectors []ogxiov1beta1.ConnectorSpec) []corev1.EnvVar {
+	var envVars []corev1.EnvVar
+	for _, c := range connectors {
+		if c.Authorization == nil {
+			continue
+		}
+		envVars = append(envVars, corev1.EnvVar{
+			Name: connectorAuthEnvVarName(c.ConnectorID),
+			ValueFrom: &corev1.EnvVarSource{
+				SecretKeyRef: &corev1.SecretKeySelector{
+					LocalObjectReference: corev1.LocalObjectReference{Name: c.Authorization.Name},
+					Key:                  c.Authorization.Key,
+				},
+			},
+		})
+	}
+	return envVars
+}
+
+func connectorAuthEnvVarName(connectorID string) string {
+	return fmt.Sprintf("%s_CONNECTOR_%s_AUTHORIZATION", envVarPrefix, normalizeEnvVarField(connectorID))
+}
+
+func connectorAuthEnvVarRef(connectorID string) string {
+	return fmt.Sprintf("${env.%s}", connectorAuthEnvVarName(connectorID))
 }
 
 func secretToEnvVar(providerID, field string, ref ogxiov1beta1.SecretKeyRef) corev1.EnvVar {

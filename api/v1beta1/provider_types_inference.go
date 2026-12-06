@@ -283,6 +283,40 @@ type WatsonxProvider struct {
 
 func (p WatsonxProvider) DeriveID() string { return p.deriveOrDefault("remote-watsonx") }
 
+// GeminiProvider configures a remote::gemini inference provider instance.
+// +kubebuilder:validation:XValidation:rule="!has(self.endpoint) || self.endpoint.size() > 0",message="endpoint must not be empty if specified"
+type GeminiProvider struct {
+	RoutedProviderBase          `json:",inline"`
+	RemoteInferenceCommonConfig `json:",inline"`
+	// Endpoint is the optional custom base URL for the Gemini API.
+	// +optional
+	Endpoint string `json:"endpoint,omitempty"`
+	// APIKey is the authentication credential for the Gemini provider.
+	// The Secret must be in the same namespace as the OGXServer
+	// and must have the label ogx.io/watch: "true".
+	// +kubebuilder:validation:Required
+	APIKey SecretKeyRef `json:"apiKey"`
+}
+
+func (p GeminiProvider) DeriveID() string { return p.deriveOrDefault("remote-gemini") }
+
+// AnthropicProvider configures a remote::anthropic inference provider instance.
+// +kubebuilder:validation:XValidation:rule="!has(self.endpoint) || self.endpoint.size() > 0",message="endpoint must not be empty if specified"
+type AnthropicProvider struct {
+	RoutedProviderBase          `json:",inline"`
+	RemoteInferenceCommonConfig `json:",inline"`
+	// Endpoint is the optional custom base URL for the Anthropic API.
+	// +optional
+	Endpoint string `json:"endpoint,omitempty"`
+	// APIKey is the authentication credential for the Anthropic provider.
+	// The Secret must be in the same namespace as the OGXServer
+	// and must have the label ogx.io/watch: "true".
+	// +kubebuilder:validation:Required
+	APIKey SecretKeyRef `json:"apiKey"`
+}
+
+func (p AnthropicProvider) DeriveID() string { return p.deriveOrDefault("remote-anthropic") }
+
 // InferenceRemoteProviders groups remote inference providers.
 type InferenceRemoteProviders struct {
 	// +optional
@@ -312,6 +346,14 @@ type InferenceRemoteProviders struct {
 	// +optional
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=100
+	Gemini []GeminiProvider `json:"gemini,omitempty"`
+	// +optional
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=100
+	Anthropic []AnthropicProvider `json:"anthropic,omitempty"`
+	// +optional
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=100
 	Custom []CustomProvider `json:"custom,omitempty"`
 }
 
@@ -322,7 +364,7 @@ func (r *InferenceRemoteProviders) IDs() []string {
 	return slices.Concat(
 		deriveSliceIDs(r.VLLM), deriveSliceIDs(r.OpenAI), deriveSliceIDs(r.Azure),
 		deriveSliceIDs(r.Bedrock), deriveSliceIDs(r.VertexAI), deriveSliceIDs(r.Watsonx),
-		deriveSliceIDs(r.Custom),
+		deriveSliceIDs(r.Gemini), deriveSliceIDs(r.Anthropic), deriveSliceIDs(r.Custom),
 	)
 }
 

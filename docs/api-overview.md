@@ -309,6 +309,22 @@ Package v1beta1 contains API Schema definitions for the ogx.io v1beta1 API group
 - [OGXServer](#ogxserver)
 - [OGXServerList](#ogxserverlist)
 
+#### AnthropicProvider
+
+AnthropicProvider configures a remote::anthropic inference provider instance.
+
+_Appears in:_
+- [InferenceRemoteProviders](#inferenceremoteproviders)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `id` _string_ | ID is a unique provider identifier. Derived from the provider<br />type when omitted. Must be unique across all providers. |  |  |
+| `allowedModels` _string array_ | AllowedModels restricts which models can be registered with this provider.<br />When empty, all models are allowed. |  | MinItems: 1 <br />items:MinLength: 1 <br /> |
+| `refreshModels` _boolean_ | RefreshModels controls whether the provider periodically refreshes<br />its model list from the remote endpoint. |  |  |
+| `network` _[NetworkConfig](#networkconfig)_ | Network configures network settings (TLS, proxy, timeouts, headers)<br />for the remote connection. |  |  |
+| `endpoint` _string_ | Endpoint is the optional custom base URL for the Anthropic API. |  |  |
+| `apiKey` _[SecretKeyRef](#secretkeyref)_ | APIKey is the authentication credential for the Anthropic provider.<br />The Secret must be in the same namespace as the OGXServer<br />and must have the label ogx.io/watch: "true". |  | Required: \{\} <br /> |
+
 #### AutoscalingSpec
 
 AutoscalingSpec configures HorizontalPodAutoscaler targets.
@@ -457,6 +473,21 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `name` _string_ | Name is the name of the ConfigMap. |  | MinLength: 1 <br />Required: \{\} <br /> |
 | `key` _string_ | Key is the key within the ConfigMap. |  | MaxLength: 253 <br />MinLength: 1 <br />Pattern: `^[a-zA-Z0-9]([a-zA-Z0-9\-_.]*[a-zA-Z0-9])?$` <br />Required: \{\} <br /> |
+
+#### ConnectorSpec
+
+ConnectorSpec declares an external MCP/tool connector exposed to the OGX server.
+
+_Appears in:_
+- [OGXServerSpec](#ogxserverspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `connectorID` _string_ | ConnectorID is the unique identifier for this connector (e.g., "arcade", "github-mcp"). |  | MaxLength: 63 <br />MinLength: 1 <br />Pattern: `^[a-zA-Z0-9][a-zA-Z0-9._-]*$` <br />Required: \{\} <br /> |
+| `connectorType` _string_ | ConnectorType is the connector protocol type. Currently only "mcp" is supported. | mcp | Enum: [mcp] <br /> |
+| `url` _string_ | URL is the Streamable HTTP endpoint URL for the remote MCP server. |  | MinLength: 1 <br />Pattern: `^https?://.+` <br />Required: \{\} <br /> |
+| `authorization` _[SecretKeyRef](#secretkeyref)_ | Authorization references a Kubernetes Secret key containing a Bearer token<br />or Authorization header value for authenticating with the connector. |  |  |
+| `headers` _object (keys:string, values:string)_ | Headers specifies optional non-secret HTTP headers sent to the connector endpoint. |  |  |
 
 #### CustomProvider
 
@@ -627,6 +658,52 @@ _Appears in:_
 | `s3` _[S3Provider](#s3provider)_ |  |  |  |
 | `custom` _[CustomProvider](#customprovider) array_ |  |  | MaxItems: 100 <br />MinItems: 1 <br /> |
 
+#### GatewayParentRef
+
+GatewayParentRef identifies a Kubernetes Gateway API parent Gateway
+(compatible with kgateway, agentgateway, Envoy Gateway, and any conformant controller).
+
+_Appears in:_
+- [GatewayRouteConfig](#gatewayrouteconfig)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `name` _string_ | Name is the name of the Gateway resource. |  | MinLength: 1 <br />Required: \{\} <br /> |
+| `namespace` _string_ | Namespace is the namespace of the Gateway resource. Defaults to the OGXServer namespace. |  | MinLength: 1 <br /> |
+| `sectionName` _string_ | SectionName is the optional listener name on the parent Gateway (e.g., "llm", "https"). |  | MinLength: 1 <br /> |
+| `port` _integer_ | Port is the optional listener port on the parent Gateway. |  | Maximum: 65535 <br />Minimum: 1 <br /> |
+
+#### GatewayRouteConfig
+
+GatewayRouteConfig configures Kubernetes Gateway API (HTTPRoute) exposure for this OGXServer.
+Compatible with kgateway, agentgateway, and Envoy Gateway.
+
+_Appears in:_
+- [NetworkSpec](#networkspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `enabled` _boolean_ | Enabled controls whether the operator reconciles a gateway.networking.k8s.io/v1 HTTPRoute. | false |  |
+| `parentRefs` _[GatewayParentRef](#gatewayparentref) array_ | ParentRefs lists the parent Gateways (e.g., kgateway, agentgateway, Envoy Gateway) to attach to.<br />Required when enabled is true. |  | MinItems: 1 <br /> |
+| `hostnames` _string array_ | Hostnames lists optional hostnames matched by the HTTPRoute (e.g., ["llm.example.com"]). |  | MinItems: 1 <br />items:MinLength: 1 <br /> |
+| `pathPrefix` _string_ | PathPrefix is the URL path prefix routed to the OGXServer Service. Defaults to "/". | / |  |
+
+#### GeminiProvider
+
+GeminiProvider configures a remote::gemini inference provider instance.
+
+_Appears in:_
+- [InferenceRemoteProviders](#inferenceremoteproviders)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `id` _string_ | ID is a unique provider identifier. Derived from the provider<br />type when omitted. Must be unique across all providers. |  |  |
+| `allowedModels` _string array_ | AllowedModels restricts which models can be registered with this provider.<br />When empty, all models are allowed. |  | MinItems: 1 <br />items:MinLength: 1 <br /> |
+| `refreshModels` _boolean_ | RefreshModels controls whether the provider periodically refreshes<br />its model list from the remote endpoint. |  |  |
+| `network` _[NetworkConfig](#networkconfig)_ | Network configures network settings (TLS, proxy, timeouts, headers)<br />for the remote connection. |  |  |
+| `endpoint` _string_ | Endpoint is the optional custom base URL for the Gemini API. |  |  |
+| `apiKey` _[SecretKeyRef](#secretkeyref)_ | APIKey is the authentication credential for the Gemini provider.<br />The Secret must be in the same namespace as the OGXServer<br />and must have the label ogx.io/watch: "true". |  | Required: \{\} <br /> |
+
 #### IdentityConfig
 
 IdentityConfig configures client certificate identity for mTLS authentication.
@@ -677,6 +754,8 @@ _Appears in:_
 | `bedrock` _[BedrockProvider](#bedrockprovider) array_ |  |  | MaxItems: 100 <br />MinItems: 1 <br /> |
 | `vertexai` _[VertexAIProvider](#vertexaiprovider) array_ |  |  | MaxItems: 100 <br />MinItems: 1 <br /> |
 | `watsonx` _[WatsonxProvider](#watsonxprovider) array_ |  |  | MaxItems: 100 <br />MinItems: 1 <br /> |
+| `gemini` _[GeminiProvider](#geminiprovider) array_ |  |  | MaxItems: 100 <br />MinItems: 1 <br /> |
+| `anthropic` _[AnthropicProvider](#anthropicprovider) array_ |  |  | MaxItems: 100 <br />MinItems: 1 <br /> |
 | `custom` _[CustomProvider](#customprovider) array_ |  |  | MaxItems: 100 <br />MinItems: 1 <br /> |
 
 #### InlineAutoFileProcessorProvider
@@ -788,9 +867,14 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `type` _string_ | Type is the KV storage backend type. | sqlite | Enum: [sqlite redis] <br /> |
+| `type` _string_ | Type is the KV storage backend type. | sqlite | Enum: [sqlite redis postgres] <br /> |
 | `endpoint` _string_ | Endpoint is the Redis endpoint URL. Required when type is "redis". |  |  |
-| `password` _[SecretKeyRef](#secretkeyref)_ | Password references a Secret for Redis authentication.<br />The Secret must be in the same namespace as the OGXServer<br />and must have the label ogx.io/watch: "true". |  |  |
+| `host` _string_ | Host is the PostgreSQL hostname. Required when type is "postgres". |  | MinLength: 1 <br /> |
+| `port` _integer_ | Port is the PostgreSQL port (defaults to 5432 upstream). Only valid when type is "postgres". |  | Maximum: 65535 <br />Minimum: 1 <br /> |
+| `db` _string_ | DB is the PostgreSQL database name. Only valid when type is "postgres". |  | MinLength: 1 <br /> |
+| `user` _string_ | User is the PostgreSQL username. Only valid when type is "postgres". |  | MinLength: 1 <br /> |
+| `password` _[SecretKeyRef](#secretkeyref)_ | Password references a Secret for Redis or PostgreSQL authentication.<br />The Secret must be in the same namespace as the OGXServer<br />and must have the label ogx.io/watch: "true". |  |  |
+| `tableName` _string_ | TableName is the PostgreSQL KV table name. Only valid when type is "postgres". |  | MinLength: 1 <br /> |
 
 #### MigrationJobSpec
 
@@ -927,9 +1011,11 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
+| `host` _string_ | Host is the server bind host/interface (maps to server.host in config.yaml). |  | MinLength: 1 <br /> |
 | `port` _integer_ | Port is the server listen port. | 8321 | Maximum: 65535 <br />Minimum: 1 <br /> |
 | `tls` _[TLSSpec](#tlsspec)_ | TLS configures optional TLS termination for the server.<br />When omitted, the server listens over plain HTTP. |  |  |
-| `externalAccess` _[ExternalAccessConfig](#externalaccessconfig)_ | ExternalAccess controls external service exposure. |  |  |
+| `externalAccess` _[ExternalAccessConfig](#externalaccessconfig)_ | ExternalAccess controls external service exposure via Kubernetes Ingress. |  |  |
+| `gateway` _[GatewayRouteConfig](#gatewayrouteconfig)_ | Gateway configures Kubernetes Gateway API (HTTPRoute) routing.<br />Compatible with kgateway, agentgateway, and Envoy Gateway. |  |  |
 | `policy` _[NetworkPolicySpec](#networkpolicyspec)_ | Policy configures the operator-managed NetworkPolicy.<br />When nil, the operator creates a default NetworkPolicy with safe ingress rules. |  |  |
 
 #### OGXServer
@@ -996,6 +1082,7 @@ _Appears in:_
 | `resources` _[ResourcesSpec](#resourcesspec)_ | Resources declares models to register.<br />Mutually exclusive with overrideConfig. |  |  |
 | `storage` _[StateStorageSpec](#statestoragespec)_ | Storage configures state storage backends (KV and SQL).<br />Mutually exclusive with overrideConfig. |  |  |
 | `disabledAPIs` _string array_ | DisabledAPIs lists API names to remove from the generated config.<br />Mutually exclusive with overrideConfig. |  | MaxItems: 8 <br />MinItems: 1 <br />items:Enum: [batches conversations file_processors inference responses tool_runtime vector_io files] <br /> |
+| `connectors` _[ConnectorSpec](#connectorspec) array_ | Connectors configures external MCP/tool connectors available to the server.<br />Mutually exclusive with overrideConfig. |  |  |
 | `registryRefreshIntervalSeconds` _integer_ | RegistryRefreshIntervalSeconds configures how often the server refreshes<br />its model registry, in seconds. When omitted, the server's built-in<br />default is used. |  | Minimum: 1 <br /> |
 | `network` _[NetworkSpec](#networkspec)_ | Network defines network access controls. |  |  |
 | `tls` _[TLSClientConfig](#tlsclientconfig)_ | TLS configures outbound TLS trust anchors and client identity for<br />connections to providers and backends. |  |  |
@@ -1208,8 +1295,10 @@ _Appears in:_
 RemoteInferenceCommonConfig contains fields shared by all remote inference providers.
 
 _Appears in:_
+- [AnthropicProvider](#anthropicprovider)
 - [AzureProvider](#azureprovider)
 - [BedrockProvider](#bedrockprovider)
+- [GeminiProvider](#geminiprovider)
 - [OpenAIProvider](#openaiprovider)
 - [VLLMProvider](#vllmprovider)
 - [VertexAIProvider](#vertexaiprovider)
@@ -1285,10 +1374,12 @@ _Appears in:_
 RoutedProviderBase contains fields common to all routed (non-singleton) provider instances.
 
 _Appears in:_
+- [AnthropicProvider](#anthropicprovider)
 - [AzureProvider](#azureprovider)
 - [BedrockProvider](#bedrockprovider)
 - [BraveSearchProvider](#bravesearchprovider)
 - [CustomProvider](#customprovider)
+- [GeminiProvider](#geminiprovider)
 - [InlineFileSearchProvider](#inlinefilesearchprovider)
 - [MilvusProvider](#milvusprovider)
 - [ModelContextProtocolProvider](#modelcontextprotocolprovider)
@@ -1330,7 +1421,15 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `type` _string_ | Type is the SQL storage backend type. | sqlite | Enum: [sqlite postgres] <br /> |
-| `connectionString` _[SecretKeyRef](#secretkeyref)_ | ConnectionString references a Secret containing the database connection string.<br />Required when type is "postgres".<br />The Secret must be in the same namespace as the OGXServer<br />and must have the label ogx.io/watch: "true". |  |  |
+| `connectionString` _[SecretKeyRef](#secretkeyref)_ | ConnectionString references a Secret containing the database connection string.<br />Mutually exclusive with structured host/port/db/user/password fields.<br />The Secret must be in the same namespace as the OGXServer<br />and must have the label ogx.io/watch: "true". |  |  |
+| `host` _string_ | Host is the PostgreSQL hostname (PostgresSqlStoreConfig).<br />Mutually exclusive with connectionString. |  | MinLength: 1 <br /> |
+| `port` _integer_ | Port is the PostgreSQL port (defaults to 5432 upstream). |  | Maximum: 65535 <br />Minimum: 1 <br /> |
+| `db` _string_ | DB is the PostgreSQL database name. |  | MinLength: 1 <br /> |
+| `user` _string_ | User is the PostgreSQL username. |  | MinLength: 1 <br /> |
+| `password` _[SecretKeyRef](#secretkeyref)_ | Password references a Secret containing the PostgreSQL password.<br />The Secret must be in the same namespace as the OGXServer<br />and must have the label ogx.io/watch: "true". |  |  |
+| `poolSize` _integer_ | PoolSize is the SQLAlchemy connection pool size. |  | Minimum: 1 <br /> |
+| `maxOverflow` _integer_ | MaxOverflow is the maximum overflow connections above poolSize. |  | Minimum: 0 <br /> |
+| `poolRecycle` _integer_ | PoolRecycle is the connection recycle interval in seconds. |  | Minimum: 1 <br /> |
 
 #### SecretKeyRef
 
@@ -1339,11 +1438,14 @@ The Secret must be in the same namespace as the OGXServer and must have
 the label ogx.io/watch: "true" to be detected by the operator's cache.
 
 _Appears in:_
+- [AnthropicProvider](#anthropicprovider)
 - [AzureProvider](#azureprovider)
 - [BedrockProvider](#bedrockprovider)
 - [BraveSearchProvider](#bravesearchprovider)
+- [ConnectorSpec](#connectorspec)
 - [CustomProvider](#customprovider)
 - [DoclingServeProvider](#doclingserveprovider)
+- [GeminiProvider](#geminiprovider)
 - [IdentityConfig](#identityconfig)
 - [KVStorageSpec](#kvstoragespec)
 - [MigrationJobSpec](#migrationjobspec)

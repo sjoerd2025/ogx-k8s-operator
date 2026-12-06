@@ -72,6 +72,7 @@ type BaseConfig struct {
 	APIs                []string                    `yaml:"apis,omitempty"`
 	Providers           map[string][]ConfigProvider `yaml:"providers,omitempty"`
 	RegisteredResources *RegisteredResources        `yaml:"registered_resources,omitempty"`
+	Connectors          []map[string]interface{}    `yaml:"connectors,omitempty"`
 	VectorStores        map[string]interface{}      `yaml:"vector_stores,omitempty"`
 	Server              map[string]interface{}      `yaml:"server,omitempty"`
 	Storage             map[string]interface{}      `yaml:"storage,omitempty"`

@@ -307,7 +307,7 @@ func TestCEL_KVStorageSpec(t *testing.T) {
 					},
 				}
 			},
-			wantError: "password is only valid when type is redis",
+			wantError: "password is only valid when type is redis or postgres",
 		},
 		{
 			name: "redis with password and endpoint is valid",
@@ -368,13 +368,42 @@ func TestCEL_SQLStorageSpec(t *testing.T) {
 			},
 		},
 		{
-			name: "postgres without connectionString is invalid",
+			name: "postgres without connectionString or host is invalid",
 			mutate: func(o *OGXServer) {
 				o.Spec.Storage = &StateStorageSpec{
 					SQL: &SQLStorageSpec{Type: "postgres"},
 				}
 			},
-			wantError: "connectionString is required when type is postgres",
+			wantError: "connectionString or host is required when type is postgres",
+		},
+		{
+			name: "postgres with structured host is valid",
+			mutate: func(o *OGXServer) {
+				o.Spec.Storage = &StateStorageSpec{
+					SQL: &SQLStorageSpec{
+						Type:     "postgres",
+						Host:     "pg.db.svc",
+						Port:     ptr(int32(5432)),
+						DB:       "ogx",
+						User:     "ogx",
+						Password: &SecretKeyRef{Name: "pg-secret", Key: "password"},
+						PoolSize: ptr(int32(10)),
+					},
+				}
+			},
+		},
+		{
+			name: "postgres with both connectionString and host is invalid",
+			mutate: func(o *OGXServer) {
+				o.Spec.Storage = &StateStorageSpec{
+					SQL: &SQLStorageSpec{
+						Type:             "postgres",
+						Host:             "pg.db.svc",
+						ConnectionString: &SecretKeyRef{Name: "secret", Key: "connstr"},
+					},
+				}
+			},
+			wantError: "connectionString and host are mutually exclusive",
 		},
 		{
 			name: "sqlite with connectionString is invalid",
@@ -1570,4 +1599,128 @@ func TestCEL_EmptyStringViaUnstructured_ResponsesAndNetwork(t *testing.T) {
 			wantError: "cacert must not be empty if specified",
 		},
 	})
+}
+
+func TestCEL_GatewayRouteConfig(t *testing.T) {
+	ns := createCELTestNamespace(t, "cel-gateway")
+
+	tests := []struct {
+		name      string
+		mutate    func(*OGXServer)
+		wantError string
+	}{
+		{
+			name: "enabled gateway route with parentRefs is valid",
+			mutate: func(o *OGXServer) {
+				o.Spec.Network = &NetworkSpec{
+					Gateway: &GatewayRouteConfig{
+						Enabled: true,
+						ParentRefs: []GatewayParentRef{
+							{Name: "agentgateway", Namespace: "agentgateway-system", SectionName: "llm", Port: ptr(int32(443))},
+						},
+						Hostnames:  []string{"llm.example.com"},
+						PathPrefix: "/v1",
+					},
+				}
+			},
+		},
+		{
+			name: "enabled gateway route without parentRefs is invalid",
+			mutate: func(o *OGXServer) {
+				o.Spec.Network = &NetworkSpec{
+					Gateway: &GatewayRouteConfig{Enabled: true},
+				}
+			},
+			wantError: "parentRefs is required when gateway route is enabled",
+		},
+		{
+			name: "gateway route with non-slash pathPrefix is invalid",
+			mutate: func(o *OGXServer) {
+				o.Spec.Network = &NetworkSpec{
+					Gateway: &GatewayRouteConfig{
+						Enabled:    true,
+						ParentRefs: []GatewayParentRef{{Name: "kgateway"}},
+						PathPrefix: "v1",
+					},
+				}
+			},
+			wantError: "pathPrefix must start with '/'",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			obj := validOGXServer(uniqueName(), ns)
+			tt.mutate(obj)
+			err := k8sClient.Create(context.Background(), obj)
+			if tt.wantError == "" {
+				if err != nil {
+					t.Fatalf("expected success, got: %v", err)
+				}
+				t.Cleanup(func() { _ = k8sClient.Delete(context.Background(), obj) })
+			} else {
+				requireCELError(t, err, tt.wantError)
+			}
+		})
+	}
+}
+
+func TestCEL_ConnectorsConfig(t *testing.T) {
+	ns := createCELTestNamespace(t, "cel-connectors")
+
+	tests := []struct {
+		name      string
+		mutate    func(*OGXServer)
+		wantError string
+	}{
+		{
+			name: "valid MCP connector with secret authorization is accepted",
+			mutate: func(o *OGXServer) {
+				o.Spec.Connectors = []ConnectorSpec{
+					{
+						ConnectorID:   "arcade",
+						ConnectorType: "mcp",
+						URL:           "https://api.arcade.dev/mcp/gw_example",
+						Authorization: &SecretKeyRef{Name: "arcade-secret", Key: "token"},
+						Headers:       map[string]string{"X-Client": "ogx"},
+					},
+				}
+			},
+		},
+		{
+			name: "overrideConfig and connectors are mutually exclusive",
+			mutate: func(o *OGXServer) {
+				o.Spec.OverrideConfig = &ConfigMapKeyRef{Name: "custom-cfg", Key: "config.yaml"}
+				o.Spec.Connectors = []ConnectorSpec{
+					{ConnectorID: "arcade", URL: "https://api.arcade.dev/mcp/gw_example"},
+				}
+			},
+			wantError: "overrideConfig and connectors are mutually exclusive",
+		},
+		{
+			name: "connector with non-http URL scheme is rejected",
+			mutate: func(o *OGXServer) {
+				o.Spec.Connectors = []ConnectorSpec{
+					{ConnectorID: "bad", URL: "ftp://example.com/mcp"},
+				}
+			},
+			wantError: "spec.connectors[0].url",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			obj := validOGXServer(uniqueName(), ns)
+			tt.mutate(obj)
+			err := k8sClient.Create(context.Background(), obj)
+			if tt.wantError == "" {
+				if err != nil {
+					t.Fatalf("expected success, got: %v", err)
+				}
+				t.Cleanup(func() { _ = k8sClient.Delete(context.Background(), obj) })
+			} else {
+				requireCELError(t, err, tt.wantError)
+			}
+		})
+	}
 }

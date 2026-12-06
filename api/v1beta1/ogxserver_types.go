@@ -170,26 +170,64 @@ type ResourcesSpec struct {
 // KVStorageSpec configures the key-value storage backend.
 // +kubebuilder:validation:XValidation:rule="self.type != 'redis' || has(self.endpoint)",message="endpoint is required when type is redis"
 // +kubebuilder:validation:XValidation:rule="!has(self.endpoint) || self.type == 'redis'",message="endpoint is only valid when type is redis"
-// +kubebuilder:validation:XValidation:rule="!has(self.password) || self.type == 'redis'",message="password is only valid when type is redis"
+// +kubebuilder:validation:XValidation:rule="!has(self.password) || self.type == 'redis' || self.type == 'postgres'",message="password is only valid when type is redis or postgres"
+// +kubebuilder:validation:XValidation:rule="self.type != 'postgres' || has(self.host)",message="host is required when type is postgres"
+// +kubebuilder:validation:XValidation:rule="!has(self.host) || self.type == 'postgres'",message="host is only valid when type is postgres"
+// +kubebuilder:validation:XValidation:rule="!has(self.port) || self.type == 'postgres'",message="port is only valid when type is postgres"
+// +kubebuilder:validation:XValidation:rule="!has(self.db) || self.type == 'postgres'",message="db is only valid when type is postgres"
+// +kubebuilder:validation:XValidation:rule="!has(self.user) || self.type == 'postgres'",message="user is only valid when type is postgres"
+// +kubebuilder:validation:XValidation:rule="!has(self.tableName) || self.type == 'postgres'",message="tableName is only valid when type is postgres"
 type KVStorageSpec struct {
 	// Type is the KV storage backend type.
-	// +kubebuilder:validation:Enum=sqlite;redis
+	// +kubebuilder:validation:Enum=sqlite;redis;postgres
 	// +kubebuilder:default:="sqlite"
 	// +optional
 	Type string `json:"type,omitempty"`
 	// Endpoint is the Redis endpoint URL. Required when type is "redis".
 	// +optional
 	Endpoint string `json:"endpoint,omitempty"`
-	// Password references a Secret for Redis authentication.
+	// Host is the PostgreSQL hostname. Required when type is "postgres".
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	Host string `json:"host,omitempty"`
+	// Port is the PostgreSQL port (defaults to 5432 upstream). Only valid when type is "postgres".
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port *int32 `json:"port,omitempty"`
+	// DB is the PostgreSQL database name. Only valid when type is "postgres".
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	DB string `json:"db,omitempty"`
+	// User is the PostgreSQL username. Only valid when type is "postgres".
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	User string `json:"user,omitempty"`
+	// Password references a Secret for Redis or PostgreSQL authentication.
 	// The Secret must be in the same namespace as the OGXServer
 	// and must have the label ogx.io/watch: "true".
 	// +optional
 	Password *SecretKeyRef `json:"password,omitempty"`
+	// TableName is the PostgreSQL KV table name. Only valid when type is "postgres".
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	TableName string `json:"tableName,omitempty"`
 }
 
 // SQLStorageSpec configures the relational storage backend.
-// +kubebuilder:validation:XValidation:rule="self.type != 'postgres' || has(self.connectionString)",message="connectionString is required when type is postgres"
+// +kubebuilder:validation:XValidation:rule="self.type != 'postgres' || has(self.connectionString) || has(self.host)",message="connectionString or host is required when type is postgres"
+// +kubebuilder:validation:XValidation:rule="!(has(self.connectionString) && has(self.host))",message="connectionString and host are mutually exclusive"
 // +kubebuilder:validation:XValidation:rule="!has(self.connectionString) || self.type == 'postgres'",message="connectionString is only valid when type is postgres"
+// +kubebuilder:validation:XValidation:rule="!has(self.host) || self.type == 'postgres'",message="host is only valid when type is postgres"
+// +kubebuilder:validation:XValidation:rule="!has(self.port) || self.type == 'postgres'",message="port is only valid when type is postgres"
+// +kubebuilder:validation:XValidation:rule="!has(self.db) || self.type == 'postgres'",message="db is only valid when type is postgres"
+// +kubebuilder:validation:XValidation:rule="!has(self.user) || self.type == 'postgres'",message="user is only valid when type is postgres"
+// +kubebuilder:validation:XValidation:rule="!has(self.password) || self.type == 'postgres'",message="password is only valid when type is postgres"
+// +kubebuilder:validation:XValidation:rule="!has(self.poolSize) || self.type == 'postgres'",message="poolSize is only valid when type is postgres"
+// +kubebuilder:validation:XValidation:rule="!has(self.maxOverflow) || self.type == 'postgres'",message="maxOverflow is only valid when type is postgres"
+// +kubebuilder:validation:XValidation:rule="!has(self.poolRecycle) || self.type == 'postgres'",message="poolRecycle is only valid when type is postgres"
+//
+//nolint:lll // kubebuilder markers cannot be split across lines.
 type SQLStorageSpec struct {
 	// Type is the SQL storage backend type.
 	// +kubebuilder:validation:Enum=sqlite;postgres
@@ -197,11 +235,46 @@ type SQLStorageSpec struct {
 	// +optional
 	Type string `json:"type,omitempty"`
 	// ConnectionString references a Secret containing the database connection string.
-	// Required when type is "postgres".
+	// Mutually exclusive with structured host/port/db/user/password fields.
 	// The Secret must be in the same namespace as the OGXServer
 	// and must have the label ogx.io/watch: "true".
 	// +optional
 	ConnectionString *SecretKeyRef `json:"connectionString,omitempty"`
+	// Host is the PostgreSQL hostname (PostgresSqlStoreConfig).
+	// Mutually exclusive with connectionString.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	Host string `json:"host,omitempty"`
+	// Port is the PostgreSQL port (defaults to 5432 upstream).
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port *int32 `json:"port,omitempty"`
+	// DB is the PostgreSQL database name.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	DB string `json:"db,omitempty"`
+	// User is the PostgreSQL username.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	User string `json:"user,omitempty"`
+	// Password references a Secret containing the PostgreSQL password.
+	// The Secret must be in the same namespace as the OGXServer
+	// and must have the label ogx.io/watch: "true".
+	// +optional
+	Password *SecretKeyRef `json:"password,omitempty"`
+	// PoolSize is the SQLAlchemy connection pool size.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	PoolSize *int32 `json:"poolSize,omitempty"`
+	// MaxOverflow is the maximum overflow connections above poolSize.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	MaxOverflow *int32 `json:"maxOverflow,omitempty"`
+	// PoolRecycle is the connection recycle interval in seconds.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	PoolRecycle *int32 `json:"poolRecycle,omitempty"`
 }
 
 // StateStorageSpec groups key-value and SQL storage backends.
@@ -314,8 +387,59 @@ type ExternalAccessConfig struct {
 	TLS *TLSSpec `json:"tls,omitempty"`
 }
 
+// GatewayParentRef identifies a Kubernetes Gateway API parent Gateway
+// (compatible with kgateway, agentgateway, Envoy Gateway, and any conformant controller).
+type GatewayParentRef struct {
+	// Name is the name of the Gateway resource.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+	// Namespace is the namespace of the Gateway resource. Defaults to the OGXServer namespace.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	Namespace string `json:"namespace,omitempty"`
+	// SectionName is the optional listener name on the parent Gateway (e.g., "llm", "https").
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	SectionName string `json:"sectionName,omitempty"`
+	// Port is the optional listener port on the parent Gateway.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port *int32 `json:"port,omitempty"`
+}
+
+// GatewayRouteConfig configures Kubernetes Gateway API (HTTPRoute) exposure for this OGXServer.
+// Compatible with kgateway, agentgateway, and Envoy Gateway.
+// +kubebuilder:validation:XValidation:rule="!self.enabled || (has(self.parentRefs) && self.parentRefs.size() > 0)",message="parentRefs is required when gateway route is enabled"
+// +kubebuilder:validation:XValidation:rule="!has(self.pathPrefix) || self.pathPrefix.startsWith('/')",message="pathPrefix must start with '/'"
+type GatewayRouteConfig struct {
+	// Enabled controls whether the operator reconciles a gateway.networking.k8s.io/v1 HTTPRoute.
+	// +optional
+	// +kubebuilder:default:=false
+	Enabled bool `json:"enabled,omitempty"`
+	// ParentRefs lists the parent Gateways (e.g., kgateway, agentgateway, Envoy Gateway) to attach to.
+	// Required when enabled is true.
+	// +optional
+	// +kubebuilder:validation:MinItems=1
+	ParentRefs []GatewayParentRef `json:"parentRefs,omitempty"`
+	// Hostnames lists optional hostnames matched by the HTTPRoute (e.g., ["llm.example.com"]).
+	// +optional
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:items:MinLength=1
+	Hostnames []string `json:"hostnames,omitempty"`
+	// PathPrefix is the URL path prefix routed to the OGXServer Service. Defaults to "/".
+	// +optional
+	// +kubebuilder:default:="/"
+	PathPrefix string `json:"pathPrefix,omitempty"`
+}
+
 // NetworkSpec defines network access controls for the OGXServer.
 type NetworkSpec struct {
+	// Host is the server bind host/interface (maps to server.host in config.yaml).
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	Host string `json:"host,omitempty"`
 	// Port is the server listen port.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
@@ -326,9 +450,13 @@ type NetworkSpec struct {
 	// When omitted, the server listens over plain HTTP.
 	// +optional
 	TLS *TLSSpec `json:"tls,omitempty"`
-	// ExternalAccess controls external service exposure.
+	// ExternalAccess controls external service exposure via Kubernetes Ingress.
 	// +optional
 	ExternalAccess *ExternalAccessConfig `json:"externalAccess,omitempty"`
+	// Gateway configures Kubernetes Gateway API (HTTPRoute) routing.
+	// Compatible with kgateway, agentgateway, and Envoy Gateway.
+	// +optional
+	Gateway *GatewayRouteConfig `json:"gateway,omitempty"`
 	// Policy configures the operator-managed NetworkPolicy.
 	// When nil, the operator creates a default NetworkPolicy with safe ingress rules.
 	// +optional
@@ -537,11 +665,39 @@ type PraxisModeSpec struct {
 	MigrationJob *MigrationJobSpec `json:"migrationJob,omitempty"`
 }
 
+// ConnectorSpec declares an external MCP/tool connector exposed to the OGX server.
+type ConnectorSpec struct {
+	// ConnectorID is the unique identifier for this connector (e.g., "arcade", "github-mcp").
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern="^[a-zA-Z0-9][a-zA-Z0-9._-]*$"
+	ConnectorID string `json:"connectorID"`
+	// ConnectorType is the connector protocol type. Currently only "mcp" is supported.
+	// +optional
+	// +kubebuilder:default="mcp"
+	// +kubebuilder:validation:Enum=mcp
+	ConnectorType string `json:"connectorType,omitempty"`
+	// URL is the Streamable HTTP endpoint URL for the remote MCP server.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:Pattern="^https?://.+"
+	URL string `json:"url"`
+	// Authorization references a Kubernetes Secret key containing a Bearer token
+	// or Authorization header value for authenticating with the connector.
+	// +optional
+	Authorization *SecretKeyRef `json:"authorization,omitempty"`
+	// Headers specifies optional non-secret HTTP headers sent to the connector endpoint.
+	// +optional
+	Headers map[string]string `json:"headers,omitempty"`
+}
+
 // OGXServerSpec defines the desired state of OGXServer.
 // +kubebuilder:validation:XValidation:rule="!has(self.overrideConfig) || !has(self.providers)",message="overrideConfig and providers are mutually exclusive"
 // +kubebuilder:validation:XValidation:rule="!has(self.overrideConfig) || !has(self.resources)",message="overrideConfig and resources are mutually exclusive"
 // +kubebuilder:validation:XValidation:rule="!has(self.overrideConfig) || !has(self.storage)",message="overrideConfig and storage are mutually exclusive"
 // +kubebuilder:validation:XValidation:rule="!has(self.overrideConfig) || !has(self.disabledAPIs)",message="overrideConfig and disabledAPIs are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!has(self.overrideConfig) || !has(self.connectors)",message="overrideConfig and connectors are mutually exclusive"
 // +kubebuilder:validation:XValidation:rule="!has(self.overrideConfig) || !has(self.baseConfig)",message="overrideConfig and baseConfig are mutually exclusive"
 // +kubebuilder:validation:XValidation:rule="!has(self.providers) || !has(self.disabledAPIs) || !self.disabledAPIs.exists(d, d == 'inference') || !has(self.providers.inference)",message="inference cannot be both in providers and disabledAPIs"
 // +kubebuilder:validation:XValidation:rule="!has(self.providers) || !has(self.disabledAPIs) || !self.disabledAPIs.exists(d, d == 'vector_io') || !has(self.providers.vectorIo)",message="vector_io cannot be both in providers and disabledAPIs"
@@ -575,6 +731,12 @@ type OGXServerSpec struct {
 	// +kubebuilder:validation:MaxItems=8
 	// +kubebuilder:validation:items:Enum=batches;conversations;file_processors;inference;responses;tool_runtime;vector_io;files
 	DisabledAPIs []string `json:"disabledAPIs,omitempty"`
+	// Connectors configures external MCP/tool connectors available to the server.
+	// Mutually exclusive with overrideConfig.
+	// +optional
+	// +listType=map
+	// +listMapKey=connectorID
+	Connectors []ConnectorSpec `json:"connectors,omitempty"`
 	// RegistryRefreshIntervalSeconds configures how often the server refreshes
 	// its model registry, in seconds. When omitted, the server's built-in
 	// default is used.
@@ -802,12 +964,13 @@ func (r *OGXServer) HasOverrideConfig() bool {
 }
 
 // HasDeclarativeConfig returns true if any declarative config fields are set
-// (providers, resources, storage, or disabledAPIs).
+// (providers, resources, storage, disabledAPIs, or connectors).
 func (r *OGXServer) HasDeclarativeConfig() bool {
 	return r.Spec.Providers != nil ||
 		r.Spec.Resources != nil ||
 		r.Spec.Storage != nil ||
-		len(r.Spec.DisabledAPIs) > 0
+		len(r.Spec.DisabledAPIs) > 0 ||
+		len(r.Spec.Connectors) > 0
 }
 
 // GetAdoptStorageSource returns the legacy LLSD name from the adopt-storage annotation, or empty string.

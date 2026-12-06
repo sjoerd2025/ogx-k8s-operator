@@ -37,6 +37,8 @@ const (
 	openShiftIngressPolicyGroupLabelKey   = "network.openshift.io/policy-group"
 	openShiftIngressPolicyGroupLabelValue = "ingress"
 	openShiftMonitoringPolicyGroupValue   = "monitoring"
+	// Standard Kubernetes Gateway API label applied to kgateway, agentgateway, and Envoy Gateway data-plane pods.
+	gatewayNameLabelKey = "gateway.networking.k8s.io/gateway-name"
 )
 
 // NetworkPolicyTransformerConfig holds the configuration for the NetworkPolicy transformer.
@@ -272,6 +274,7 @@ func (t *networkPolicyTransformer) buildPeers() ([]any, error) {
 	if !t.config.PraxisMode {
 		peers := t.buildDefaultPeers()
 		peers = append(peers, t.buildRouterPeers()...)
+		peers = append(peers, t.buildGatewayPeers()...)
 		return peers, nil
 	}
 
@@ -328,6 +331,34 @@ func (t *networkPolicyTransformer) buildRouterPeers() []any {
 			},
 		},
 	}
+}
+
+// buildGatewayPeers builds NetworkPolicy ingress peers for Gateway API data-plane pods
+// (kgateway, agentgateway, Envoy Gateway) referenced by spec.network.gateway.parentRefs.
+func (t *networkPolicyTransformer) buildGatewayPeers() []any {
+	if t.config.NetworkSpec == nil || t.config.NetworkSpec.Gateway == nil || !t.config.NetworkSpec.Gateway.Enabled {
+		return nil
+	}
+
+	peers := make([]any, 0, len(t.config.NetworkSpec.Gateway.ParentRefs))
+	for _, ref := range t.config.NetworkSpec.Gateway.ParentRefs {
+		peer := map[string]any{
+			"podSelector": map[string]any{
+				"matchLabels": map[string]any{
+					gatewayNameLabelKey: ref.Name,
+				},
+			},
+		}
+		if ref.Namespace != "" {
+			peer["namespaceSelector"] = map[string]any{
+				"matchLabels": map[string]any{
+					ogxiov1beta1.DefaultNamespaceNameLabel: ref.Namespace,
+				},
+			}
+		}
+		peers = append(peers, peer)
+	}
+	return peers
 }
 
 // praxisPeerMap returns the configured Praxis peer as a generic map for the ingress rule,

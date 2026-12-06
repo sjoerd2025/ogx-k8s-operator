@@ -431,37 +431,40 @@ func TestOperatorRBACGrantsNoExternalExposurePrimitives(t *testing.T) {
 	require.NotEmpty(t, role.Rules, "parsed an empty ClusterRole; the assertions below would be vacuous")
 
 	// Groups the operator must hold no permission in at all. Each defines an
-	// externally-reachable routing primitive.
+	// externally-reachable routing primitive not gated by this operator.
 	forbiddenGroups := []string{
-		"route.openshift.io",        // OpenShift Route
-		"gateway.networking.k8s.io", // Gateway API Gateway / HTTPRoute
-		"networking.istio.io",       // Istio Gateway / VirtualService
-		"projectcontour.io",         // Contour HTTPProxy
-		"traefik.containo.us",       // Traefik IngressRoute
-		"elbv2.k8s.aws",             // AWS load-balancer TargetGroupBinding
-		"networking.gke.io",         // GKE MultiClusterIngress / ServiceAttachment
+		"route.openshift.io",  // OpenShift Route
+		"networking.istio.io", // Istio Gateway / VirtualService
+		"projectcontour.io",   // Contour HTTPProxy
+		"traefik.containo.us", // Traefik IngressRoute
+		"elbv2.k8s.aws",       // AWS load-balancer TargetGroupBinding
+		"networking.gke.io",   // GKE MultiClusterIngress / ServiceAttachment
 	}
 
 	// networking.k8s.io is needed for NetworkPolicy and for the Ingress the operator creates in
-	// legacy mode (and deletes on opt-in), so it is allow-listed by resource rather than forbidden
-	// outright.
-	allowedNetworkingResources := map[string]bool{"ingresses": true, "networkpolicies": true}
+	// legacy mode (and deletes on opt-in), and gateway.networking.k8s.io is needed only for
+	// HTTPRoute (also gated on spec.network.gateway.enabled and deleted in Praxis mode), so both
+	// groups are allow-listed by resource rather than forbidden outright.
+	allowedGroupResources := map[string]map[string]bool{
+		"networking.k8s.io":         {"ingresses": true, "networkpolicies": true},
+		"gateway.networking.k8s.io": {"httproutes": true},
+	}
 
 	for _, rule := range role.Rules {
 		for _, group := range rule.APIGroups {
 			for _, forbidden := range forbiddenGroups {
 				assert.NotEqualf(t, forbidden, group,
-					"operator is granted %v on %s/%v; Ingress is the operator's only external "+
-						"exposure primitive, and it is the only one gated on externalAccess and on "+
-						"Praxis mode", rule.Verbs, group, rule.Resources)
+					"operator is granted %v on %s/%v; only Ingress and HTTPRoute are gated on "+
+						"external exposure settings and Praxis mode", rule.Verbs, group, rule.Resources)
 			}
-			if group != "networking.k8s.io" {
+			allowed, restricted := allowedGroupResources[group]
+			if !restricted {
 				continue
 			}
 			for _, res := range rule.Resources {
-				assert.Truef(t, allowedNetworkingResources[res],
-					"operator is granted %v on networking.k8s.io/%s, which is outside the "+
-						"NetworkPolicy + Ingress allow-list", rule.Verbs, res)
+				assert.Truef(t, allowed[res],
+					"operator is granted %v on %s/%s, which is outside the allow-list",
+					rule.Verbs, group, res)
 			}
 		}
 	}

@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ogx-gateway
+  labels:
+    app.kubernetes.io/name: ogx-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ogx-gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ogx-gateway
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8321"
+        prometheus.io/path: "/metrics"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ogx-gateway
+          image: ghcr.io/ogx-ai/ogx-gateway:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - --config=/etc/ogx-gateway/config.yaml
+          ports:
+            - name: http
+              containerPort: 8321
+              protocol: TCP
+          envFrom:
+            - secretRef:
+                name: ogx-gateway-secrets
+                optional: true
+          readinessProbe:
+            httpGet:
+              path: /v1/health
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /v1/health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: config
+              mountPath: /etc/ogx-gateway
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: ogx-gateway-config

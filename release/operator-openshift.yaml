@@ -100,6 +100,67 @@ spec:
                 - key
                 - name
                 type: object
+              connectors:
+                description: |-
+                  Connectors configures external MCP/tool connectors available to the server.
+                  Mutually exclusive with overrideConfig.
+                items:
+                  description: ConnectorSpec declares an external MCP/tool connector
+                    exposed to the OGX server.
+                  properties:
+                    authorization:
+                      description: |-
+                        Authorization references a Kubernetes Secret key containing a Bearer token
+                        or Authorization header value for authenticating with the connector.
+                      properties:
+                        key:
+                          description: Key is the key within the Secret.
+                          maxLength: 253
+                          minLength: 1
+                          pattern: ^[a-zA-Z0-9]([a-zA-Z0-9\-_.]*[a-zA-Z0-9])?$
+                          type: string
+                        name:
+                          description: Name is the name of the Kubernetes Secret.
+                          minLength: 1
+                          type: string
+                      required:
+                      - key
+                      - name
+                      type: object
+                    connectorID:
+                      description: ConnectorID is the unique identifier for this connector
+                        (e.g., "arcade", "github-mcp").
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-zA-Z0-9][a-zA-Z0-9._-]*$
+                      type: string
+                    connectorType:
+                      default: mcp
+                      description: ConnectorType is the connector protocol type. Currently
+                        only "mcp" is supported.
+                      enum:
+                      - mcp
+                      type: string
+                    headers:
+                      additionalProperties:
+                        type: string
+                      description: Headers specifies optional non-secret HTTP headers
+                        sent to the connector endpoint.
+                      type: object
+                    url:
+                      description: URL is the Streamable HTTP endpoint URL for the
+                        remote MCP server.
+                      minLength: 1
+                      pattern: ^https?://.+
+                      type: string
+                  required:
+                  - connectorID
+                  - url
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - connectorID
+                x-kubernetes-list-type: map
               disabledAPIs:
                 description: |-
                   DisabledAPIs lists API names to remove from the generated config.
@@ -158,7 +219,8 @@ spec:
                 description: Network defines network access controls.
                 properties:
                   externalAccess:
-                    description: ExternalAccess controls external service exposure.
+                    description: ExternalAccess controls external service exposure
+                      via Kubernetes Ingress.
                     properties:
                       enabled:
                         default: false
@@ -194,6 +256,76 @@ spec:
                       rule: '!self.enabled || has(self.tls)'
                     - message: hostname is required when external access is enabled
                       rule: '!self.enabled || has(self.hostname)'
+                  gateway:
+                    description: |-
+                      Gateway configures Kubernetes Gateway API (HTTPRoute) routing.
+                      Compatible with kgateway, agentgateway, and Envoy Gateway.
+                    properties:
+                      enabled:
+                        default: false
+                        description: Enabled controls whether the operator reconciles
+                          a gateway.networking.k8s.io/v1 HTTPRoute.
+                        type: boolean
+                      hostnames:
+                        description: Hostnames lists optional hostnames matched by
+                          the HTTPRoute (e.g., ["llm.example.com"]).
+                        items:
+                          minLength: 1
+                          type: string
+                        minItems: 1
+                        type: array
+                      parentRefs:
+                        description: |-
+                          ParentRefs lists the parent Gateways (e.g., kgateway, agentgateway, Envoy Gateway) to attach to.
+                          Required when enabled is true.
+                        items:
+                          description: |-
+                            GatewayParentRef identifies a Kubernetes Gateway API parent Gateway
+                            (compatible with kgateway, agentgateway, Envoy Gateway, and any conformant controller).
+                          properties:
+                            name:
+                              description: Name is the name of the Gateway resource.
+                              minLength: 1
+                              type: string
+                            namespace:
+                              description: Namespace is the namespace of the Gateway
+                                resource. Defaults to the OGXServer namespace.
+                              minLength: 1
+                              type: string
+                            port:
+                              description: Port is the optional listener port on the
+                                parent Gateway.
+                              format: int32
+                              maximum: 65535
+                              minimum: 1
+                              type: integer
+                            sectionName:
+                              description: SectionName is the optional listener name
+                                on the parent Gateway (e.g., "llm", "https").
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        minItems: 1
+                        type: array
+                      pathPrefix:
+                        default: /
+                        description: PathPrefix is the URL path prefix routed to the
+                          OGXServer Service. Defaults to "/".
+                        type: string
+                    type: object
+                    x-kubernetes-validations:
+                    - message: parentRefs is required when gateway route is enabled
+                      rule: '!self.enabled || (has(self.parentRefs) && self.parentRefs.size()
+                        > 0)'
+                    - message: pathPrefix must start with '/'
+                      rule: '!has(self.pathPrefix) || self.pathPrefix.startsWith(''/'')'
+                  host:
+                    description: Host is the server bind host/interface (maps to server.host
+                      in config.yaml).
+                    minLength: 1
+                    type: string
                   policy:
                     description: |-
                       Policy configures the operator-managed NetworkPolicy.
@@ -1527,6 +1659,161 @@ spec:
                         description: InferenceRemoteProviders groups remote inference
                           providers.
                         properties:
+                          anthropic:
+                            items:
+                              description: AnthropicProvider configures a remote::anthropic
+                                inference provider instance.
+                              properties:
+                                allowedModels:
+                                  description: |-
+                                    AllowedModels restricts which models can be registered with this provider.
+                                    When empty, all models are allowed.
+                                  items:
+                                    minLength: 1
+                                    type: string
+                                  minItems: 1
+                                  type: array
+                                apiKey:
+                                  description: |-
+                                    APIKey is the authentication credential for the Anthropic provider.
+                                    The Secret must be in the same namespace as the OGXServer
+                                    and must have the label ogx.io/watch: "true".
+                                  properties:
+                                    key:
+                                      description: Key is the key within the Secret.
+                                      maxLength: 253
+                                      minLength: 1
+                                      pattern: ^[a-zA-Z0-9]([a-zA-Z0-9\-_.]*[a-zA-Z0-9])?$
+                                      type: string
+                                    name:
+                                      description: Name is the name of the Kubernetes
+                                        Secret.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                  - key
+                                  - name
+                                  type: object
+                                endpoint:
+                                  description: Endpoint is the optional custom base
+                                    URL for the Anthropic API.
+                                  type: string
+                                id:
+                                  description: |-
+                                    ID is a unique provider identifier. Derived from the provider
+                                    type when omitted. Must be unique across all providers.
+                                  type: string
+                                network:
+                                  description: |-
+                                    Network configures network settings (TLS, proxy, timeouts, headers)
+                                    for the remote connection.
+                                  properties:
+                                    headers:
+                                      additionalProperties:
+                                        type: string
+                                      description: Headers specifies additional HTTP
+                                        headers to include in all requests.
+                                      minProperties: 1
+                                      type: object
+                                    proxy:
+                                      description: Proxy configures HTTP proxy settings.
+                                      properties:
+                                        cacert:
+                                          description: CACert is the path to a CA
+                                            certificate for verifying the proxy's
+                                            certificate.
+                                          type: string
+                                        http:
+                                          description: HTTP is the proxy URL for HTTP
+                                            connections.
+                                          type: string
+                                        https:
+                                          description: HTTPS is the proxy URL for
+                                            HTTPS connections.
+                                          type: string
+                                        noProxy:
+                                          description: NoProxy is a list of hosts
+                                            that should bypass the proxy.
+                                          items:
+                                            minLength: 1
+                                            type: string
+                                          minItems: 1
+                                          type: array
+                                        url:
+                                          description: URL is the proxy URL for all
+                                            connections.
+                                          type: string
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: url must not be empty if specified
+                                        rule: '!has(self.url) || self.url.size() >
+                                          0'
+                                      - message: http must not be empty if specified
+                                        rule: '!has(self.http) || self.http.size()
+                                          > 0'
+                                      - message: https must not be empty if specified
+                                        rule: '!has(self.https) || self.https.size()
+                                          > 0'
+                                      - message: cacert must not be empty if specified
+                                        rule: '!has(self.cacert) || self.cacert.size()
+                                          > 0'
+                                    timeout:
+                                      description: Timeout configures connection and
+                                        read timeout settings.
+                                      properties:
+                                        connect:
+                                          description: Connect is the connection timeout
+                                            in seconds.
+                                          minimum: 1
+                                          type: integer
+                                        read:
+                                          description: Read is the read timeout in
+                                            seconds.
+                                          minimum: 1
+                                          type: integer
+                                      type: object
+                                    tls:
+                                      description: TLS configures TLS/SSL settings.
+                                      properties:
+                                        ciphers:
+                                          description: Ciphers is a list of allowed
+                                            TLS cipher suites.
+                                          items:
+                                            minLength: 1
+                                            type: string
+                                          minItems: 1
+                                          type: array
+                                        minVersion:
+                                          description: MinVersion sets the minimum
+                                            TLS version.
+                                          enum:
+                                          - TLSv1.2
+                                          - TLSv1.3
+                                          type: string
+                                        verify:
+                                          description: |-
+                                            Verify controls whether TLS certificate verification is enabled.
+                                            Trust anchors and client identity are configured globally via spec.tls.
+                                          type: boolean
+                                      type: object
+                                  type: object
+                                refreshModels:
+                                  description: |-
+                                    RefreshModels controls whether the provider periodically refreshes
+                                    its model list from the remote endpoint.
+                                  type: boolean
+                              required:
+                              - apiKey
+                              type: object
+                              x-kubernetes-validations:
+                              - message: endpoint must not be empty if specified
+                                rule: '!has(self.endpoint) || self.endpoint.size()
+                                  > 0'
+                              - message: id must not be empty if specified
+                                rule: '!has(self.id) || self.id.size() > 0'
+                            maxItems: 100
+                            minItems: 1
+                            type: array
                           azure:
                             items:
                               description: AzureProvider configures a remote::azure
@@ -2027,6 +2314,161 @@ spec:
                               - message: type must have a 'remote::' or 'inline::'
                                   prefix (e.g., 'remote::llama-guard', 'inline::my-provider')
                                 rule: self.type.startsWith('remote::') || self.type.startsWith('inline::')
+                              - message: id must not be empty if specified
+                                rule: '!has(self.id) || self.id.size() > 0'
+                            maxItems: 100
+                            minItems: 1
+                            type: array
+                          gemini:
+                            items:
+                              description: GeminiProvider configures a remote::gemini
+                                inference provider instance.
+                              properties:
+                                allowedModels:
+                                  description: |-
+                                    AllowedModels restricts which models can be registered with this provider.
+                                    When empty, all models are allowed.
+                                  items:
+                                    minLength: 1
+                                    type: string
+                                  minItems: 1
+                                  type: array
+                                apiKey:
+                                  description: |-
+                                    APIKey is the authentication credential for the Gemini provider.
+                                    The Secret must be in the same namespace as the OGXServer
+                                    and must have the label ogx.io/watch: "true".
+                                  properties:
+                                    key:
+                                      description: Key is the key within the Secret.
+                                      maxLength: 253
+                                      minLength: 1
+                                      pattern: ^[a-zA-Z0-9]([a-zA-Z0-9\-_.]*[a-zA-Z0-9])?$
+                                      type: string
+                                    name:
+                                      description: Name is the name of the Kubernetes
+                                        Secret.
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                  - key
+                                  - name
+                                  type: object
+                                endpoint:
+                                  description: Endpoint is the optional custom base
+                                    URL for the Gemini API.
+                                  type: string
+                                id:
+                                  description: |-
+                                    ID is a unique provider identifier. Derived from the provider
+                                    type when omitted. Must be unique across all providers.
+                                  type: string
+                                network:
+                                  description: |-
+                                    Network configures network settings (TLS, proxy, timeouts, headers)
+                                    for the remote connection.
+                                  properties:
+                                    headers:
+                                      additionalProperties:
+                                        type: string
+                                      description: Headers specifies additional HTTP
+                                        headers to include in all requests.
+                                      minProperties: 1
+                                      type: object
+                                    proxy:
+                                      description: Proxy configures HTTP proxy settings.
+                                      properties:
+                                        cacert:
+                                          description: CACert is the path to a CA
+                                            certificate for verifying the proxy's
+                                            certificate.
+                                          type: string
+                                        http:
+                                          description: HTTP is the proxy URL for HTTP
+                                            connections.
+                                          type: string
+                                        https:
+                                          description: HTTPS is the proxy URL for
+                                            HTTPS connections.
+                                          type: string
+                                        noProxy:
+                                          description: NoProxy is a list of hosts
+                                            that should bypass the proxy.
+                                          items:
+                                            minLength: 1
+                                            type: string
+                                          minItems: 1
+                                          type: array
+                                        url:
+                                          description: URL is the proxy URL for all
+                                            connections.
+                                          type: string
+                                      type: object
+                                      x-kubernetes-validations:
+                                      - message: url must not be empty if specified
+                                        rule: '!has(self.url) || self.url.size() >
+                                          0'
+                                      - message: http must not be empty if specified
+                                        rule: '!has(self.http) || self.http.size()
+                                          > 0'
+                                      - message: https must not be empty if specified
+                                        rule: '!has(self.https) || self.https.size()
+                                          > 0'
+                                      - message: cacert must not be empty if specified
+                                        rule: '!has(self.cacert) || self.cacert.size()
+                                          > 0'
+                                    timeout:
+                                      description: Timeout configures connection and
+                                        read timeout settings.
+                                      properties:
+                                        connect:
+                                          description: Connect is the connection timeout
+                                            in seconds.
+                                          minimum: 1
+                                          type: integer
+                                        read:
+                                          description: Read is the read timeout in
+                                            seconds.
+                                          minimum: 1
+                                          type: integer
+                                      type: object
+                                    tls:
+                                      description: TLS configures TLS/SSL settings.
+                                      properties:
+                                        ciphers:
+                                          description: Ciphers is a list of allowed
+                                            TLS cipher suites.
+                                          items:
+                                            minLength: 1
+                                            type: string
+                                          minItems: 1
+                                          type: array
+                                        minVersion:
+                                          description: MinVersion sets the minimum
+                                            TLS version.
+                                          enum:
+                                          - TLSv1.2
+                                          - TLSv1.3
+                                          type: string
+                                        verify:
+                                          description: |-
+                                            Verify controls whether TLS certificate verification is enabled.
+                                            Trust anchors and client identity are configured globally via spec.tls.
+                                          type: boolean
+                                      type: object
+                                  type: object
+                                refreshModels:
+                                  description: |-
+                                    RefreshModels controls whether the provider periodically refreshes
+                                    its model list from the remote endpoint.
+                                  type: boolean
+                              required:
+                              - apiKey
+                              type: object
+                              x-kubernetes-validations:
+                              - message: endpoint must not be empty if specified
+                                rule: '!has(self.endpoint) || self.endpoint.size()
+                                  > 0'
                               - message: id must not be empty if specified
                                 rule: '!has(self.id) || self.id.size() > 0'
                             maxItems: 100
@@ -4091,13 +4533,23 @@ spec:
                   kv:
                     description: KV configures key-value storage.
                     properties:
+                      db:
+                        description: DB is the PostgreSQL database name. Only valid
+                          when type is "postgres".
+                        minLength: 1
+                        type: string
                       endpoint:
                         description: Endpoint is the Redis endpoint URL. Required
                           when type is "redis".
                         type: string
+                      host:
+                        description: Host is the PostgreSQL hostname. Required when
+                          type is "postgres".
+                        minLength: 1
+                        type: string
                       password:
                         description: |-
-                          Password references a Secret for Redis authentication.
+                          Password references a Secret for Redis or PostgreSQL authentication.
                           The Secret must be in the same namespace as the OGXServer
                           and must have the label ogx.io/watch: "true".
                         properties:
@@ -4115,12 +4567,30 @@ spec:
                         - key
                         - name
                         type: object
+                      port:
+                        description: Port is the PostgreSQL port (defaults to 5432
+                          upstream). Only valid when type is "postgres".
+                        format: int32
+                        maximum: 65535
+                        minimum: 1
+                        type: integer
+                      tableName:
+                        description: TableName is the PostgreSQL KV table name. Only
+                          valid when type is "postgres".
+                        minLength: 1
+                        type: string
                       type:
                         default: sqlite
                         description: Type is the KV storage backend type.
                         enum:
                         - sqlite
                         - redis
+                        - postgres
+                        type: string
+                      user:
+                        description: User is the PostgreSQL username. Only valid when
+                          type is "postgres".
+                        minLength: 1
                         type: string
                     type: object
                     x-kubernetes-validations:
@@ -4128,15 +4598,28 @@ spec:
                       rule: self.type != 'redis' || has(self.endpoint)
                     - message: endpoint is only valid when type is redis
                       rule: '!has(self.endpoint) || self.type == ''redis'''
-                    - message: password is only valid when type is redis
-                      rule: '!has(self.password) || self.type == ''redis'''
+                    - message: password is only valid when type is redis or postgres
+                      rule: '!has(self.password) || self.type == ''redis'' || self.type
+                        == ''postgres'''
+                    - message: host is required when type is postgres
+                      rule: self.type != 'postgres' || has(self.host)
+                    - message: host is only valid when type is postgres
+                      rule: '!has(self.host) || self.type == ''postgres'''
+                    - message: port is only valid when type is postgres
+                      rule: '!has(self.port) || self.type == ''postgres'''
+                    - message: db is only valid when type is postgres
+                      rule: '!has(self.db) || self.type == ''postgres'''
+                    - message: user is only valid when type is postgres
+                      rule: '!has(self.user) || self.type == ''postgres'''
+                    - message: tableName is only valid when type is postgres
+                      rule: '!has(self.tableName) || self.type == ''postgres'''
                   sql:
                     description: SQL configures SQL storage.
                     properties:
                       connectionString:
                         description: |-
                           ConnectionString references a Secret containing the database connection string.
-                          Required when type is "postgres".
+                          Mutually exclusive with structured host/port/db/user/password fields.
                           The Secret must be in the same namespace as the OGXServer
                           and must have the label ogx.io/watch: "true".
                         properties:
@@ -4154,6 +4637,60 @@ spec:
                         - key
                         - name
                         type: object
+                      db:
+                        description: DB is the PostgreSQL database name.
+                        minLength: 1
+                        type: string
+                      host:
+                        description: |-
+                          Host is the PostgreSQL hostname (PostgresSqlStoreConfig).
+                          Mutually exclusive with connectionString.
+                        minLength: 1
+                        type: string
+                      maxOverflow:
+                        description: MaxOverflow is the maximum overflow connections
+                          above poolSize.
+                        format: int32
+                        minimum: 0
+                        type: integer
+                      password:
+                        description: |-
+                          Password references a Secret containing the PostgreSQL password.
+                          The Secret must be in the same namespace as the OGXServer
+                          and must have the label ogx.io/watch: "true".
+                        properties:
+                          key:
+                            description: Key is the key within the Secret.
+                            maxLength: 253
+                            minLength: 1
+                            pattern: ^[a-zA-Z0-9]([a-zA-Z0-9\-_.]*[a-zA-Z0-9])?$
+                            type: string
+                          name:
+                            description: Name is the name of the Kubernetes Secret.
+                            minLength: 1
+                            type: string
+                        required:
+                        - key
+                        - name
+                        type: object
+                      poolRecycle:
+                        description: PoolRecycle is the connection recycle interval
+                          in seconds.
+                        format: int32
+                        minimum: 1
+                        type: integer
+                      poolSize:
+                        description: PoolSize is the SQLAlchemy connection pool size.
+                        format: int32
+                        minimum: 1
+                        type: integer
+                      port:
+                        description: Port is the PostgreSQL port (defaults to 5432
+                          upstream).
+                        format: int32
+                        maximum: 65535
+                        minimum: 1
+                        type: integer
                       type:
                         default: sqlite
                         description: Type is the SQL storage backend type.
@@ -4161,12 +4698,35 @@ spec:
                         - sqlite
                         - postgres
                         type: string
+                      user:
+                        description: User is the PostgreSQL username.
+                        minLength: 1
+                        type: string
                     type: object
                     x-kubernetes-validations:
-                    - message: connectionString is required when type is postgres
+                    - message: connectionString or host is required when type is postgres
                       rule: self.type != 'postgres' || has(self.connectionString)
+                        || has(self.host)
+                    - message: connectionString and host are mutually exclusive
+                      rule: '!(has(self.connectionString) && has(self.host))'
                     - message: connectionString is only valid when type is postgres
                       rule: '!has(self.connectionString) || self.type == ''postgres'''
+                    - message: host is only valid when type is postgres
+                      rule: '!has(self.host) || self.type == ''postgres'''
+                    - message: port is only valid when type is postgres
+                      rule: '!has(self.port) || self.type == ''postgres'''
+                    - message: db is only valid when type is postgres
+                      rule: '!has(self.db) || self.type == ''postgres'''
+                    - message: user is only valid when type is postgres
+                      rule: '!has(self.user) || self.type == ''postgres'''
+                    - message: password is only valid when type is postgres
+                      rule: '!has(self.password) || self.type == ''postgres'''
+                    - message: poolSize is only valid when type is postgres
+                      rule: '!has(self.poolSize) || self.type == ''postgres'''
+                    - message: maxOverflow is only valid when type is postgres
+                      rule: '!has(self.maxOverflow) || self.type == ''postgres'''
+                    - message: poolRecycle is only valid when type is postgres
+                      rule: '!has(self.poolRecycle) || self.type == ''postgres'''
                 type: object
               tls:
                 description: |-
@@ -6839,6 +7399,8 @@ spec:
               rule: '!has(self.overrideConfig) || !has(self.storage)'
             - message: overrideConfig and disabledAPIs are mutually exclusive
               rule: '!has(self.overrideConfig) || !has(self.disabledAPIs)'
+            - message: overrideConfig and connectors are mutually exclusive
+              rule: '!has(self.overrideConfig) || !has(self.connectors)'
             - message: overrideConfig and baseConfig are mutually exclusive
               rule: '!has(self.overrideConfig) || !has(self.baseConfig)'
             - message: inference cannot be both in providers and disabledAPIs
@@ -7250,6 +7812,18 @@ rules:
   verbs:
   - get
   - list
+  - watch
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
   - watch
 - apiGroups:
   - monitoring.coreos.com

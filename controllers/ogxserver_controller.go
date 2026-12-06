@@ -22,13 +22,10 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"slices"
 	"sort"
@@ -42,6 +39,7 @@ import (
 	"github.com/ogx-ai/ogx-k8s-operator/pkg/cluster"
 	"github.com/ogx-ai/ogx-k8s-operator/pkg/config"
 	"github.com/ogx-ai/ogx-k8s-operator/pkg/deploy"
+	"github.com/ogx-ai/ogx-k8s-operator/pkg/ogxclient"
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	"gopkg.in/yaml.v3"
 	appsv1 "k8s.io/api/apps/v1"
@@ -708,6 +706,11 @@ func (r *OGXServerReconciler) reconcileResources(ctx context.Context, instance *
 		return fmt.Errorf("failed to reconcile Ingress: %w", err)
 	}
 
+	// Reconcile Gateway API HTTPRoute (kgateway, agentgateway, Envoy Gateway)
+	if err := r.reconcileHTTPRoute(ctx, instance); err != nil {
+		return fmt.Errorf("failed to reconcile HTTPRoute: %w", err)
+	}
+
 	// Clean up adopted networking resources if the annotation was removed.
 	// This runs after normal networking reconciliation to avoid delete-before-create
 	// gaps during the migration-off path.
@@ -1124,86 +1127,21 @@ func isWatchLabeledUserSecret(obj client.Object) bool {
 	return labels[WatchLabelKey] == WatchLabelValue
 }
 
-// getServerURL returns the URL for the OGX server.
-func (r *OGXServerReconciler) getServerURL(instance *ogxiov1beta1.OGXServer, path string) *url.URL {
+// getServerBaseURL returns the base HTTP URL for the OGX server Service.
+func (r *OGXServerReconciler) getServerBaseURL(instance *ogxiov1beta1.OGXServer) string {
 	serviceName := deploy.GetServiceName(instance)
 	port := deploy.GetServicePort(instance)
-
-	return &url.URL{
-		Scheme: "http",
-		Host:   fmt.Sprintf("%s.%s.svc.cluster.local:%d", serviceName, instance.Namespace, port),
-		Path:   path,
-	}
+	return fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", serviceName, instance.Namespace, port)
 }
 
-// getProviderInfo makes an HTTP request to the providers endpoint.
+// getProviderInfo queries the OGX server's providers endpoint via ogx-client-go.
 func (r *OGXServerReconciler) getProviderInfo(ctx context.Context, instance *ogxiov1beta1.OGXServer) ([]ogxiov1beta1.ProviderInfo, error) {
-	u := r.getServerURL(instance, "/v1/providers")
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create providers request: %w", err)
-	}
-
-	resp, err := r.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed to make providers request: %w", err)
-	}
-	// Close error after successful read is not actionable; anon func required to explicitly discard return value
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("failed to query providers endpoint: returned status code %d", resp.StatusCode)
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read providers response: %w", err)
-	}
-
-	var response struct {
-		Data []ogxiov1beta1.ProviderInfo `json:"data"`
-	}
-	if err := json.Unmarshal(body, &response); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal providers response: %w", err)
-	}
-
-	return response.Data, nil
+	return ogxclient.New(r.getServerBaseURL(instance), r.httpClient).GetProviders(ctx)
 }
 
-// getVersionInfo makes an HTTP request to the version endpoint.
+// getVersionInfo queries the OGX server's version endpoint via ogx-client-go.
 func (r *OGXServerReconciler) getVersionInfo(ctx context.Context, instance *ogxiov1beta1.OGXServer) (string, error) {
-	u := r.getServerURL(instance, "/v1/version")
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return "", fmt.Errorf("failed to create version request: %w", err)
-	}
-
-	resp, err := r.httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("failed to make version request: %w", err)
-	}
-	// Close error after successful read is not actionable; anon func required to explicitly discard return value
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("failed to query version endpoint: returned status code %d", resp.StatusCode)
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", fmt.Errorf("failed to read version response: %w", err)
-	}
-
-	var response struct {
-		Version string `json:"version"`
-	}
-	if err := json.Unmarshal(body, &response); err != nil {
-		return "", fmt.Errorf("failed to unmarshal version response: %w", err)
-	}
-
-	return response.Version, nil
+	return ogxclient.New(r.getServerBaseURL(instance), r.httpClient).GetVersion(ctx)
 }
 
 // updateStatus refreshes the OGXServer status.
@@ -1347,16 +1285,18 @@ func (r *OGXServerReconciler) updateServiceStatus(ctx context.Context, instance 
 
 	// Set the internal service URL in the status. This is the stable endpoint Praxis and
 	// the platform use to reach OGX.
-	serviceURL := r.getServerURL(instance, "")
-	instance.Status.ServiceURL = serviceURL.String()
+	instance.Status.ServiceURL = r.getServerBaseURL(instance)
 
 	if instance.Spec.IsPraxisModeEnabled() {
 		// OGX is internal-only (Praxis-fronted): no external exposure is created, so the
 		// external URL is always cleared.
 		instance.Status.ExternalURL = nil
 	} else {
-		// Legacy mode: reflect any operator-created external exposure.
+		// Legacy mode: reflect any operator-created external exposure (Ingress or Gateway API HTTPRoute).
 		instance.Status.ExternalURL = r.getIngressURL(ctx, instance)
+		if instance.Status.ExternalURL == nil {
+			instance.Status.ExternalURL = r.getHTTPRouteURL(instance)
+		}
 	}
 
 	SetServiceReadyCondition(&instance.Status, true, MessageServiceReady)

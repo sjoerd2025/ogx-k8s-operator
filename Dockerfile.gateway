@@ -1,0 +1,38 @@
+# Build the OGX API Gateway binary (FIPS-ready UBI9 multi-stage build)
+ARG GOLANG_VERSION=1.26
+
+FROM --platform=$BUILDPLATFORM registry.access.redhat.com/ubi9/go-toolset:${GOLANG_VERSION} AS builder
+ARG TARGETOS=linux
+ARG TARGETARCH
+ARG BUILDPLATFORM
+ARG TARGETPLATFORM
+
+ENV GOEXPERIMENT=strictfipsruntime
+ENV GOTOOLCHAIN=auto
+
+WORKDIR /workspace
+COPY go.mod go.sum ./
+COPY cmd/gateway/ cmd/gateway/
+COPY pkg/gateway/ pkg/gateway/
+
+USER root
+
+RUN if [ "${BUILDPLATFORM}" = "${TARGETPLATFORM}" ]; then \
+        CGO_ENABLED=1 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+        go build -tags=strictfipsruntime,openssl -o ogx-gateway ./cmd/gateway; \
+    else \
+        CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+        go build -tags=strictfipsruntime -o ogx-gateway ./cmd/gateway; \
+    fi
+
+FROM registry.access.redhat.com/ubi9/ubi-minimal:latest
+WORKDIR /
+COPY --from=builder /workspace/ogx-gateway /ogx-gateway
+
+RUN microdnf install -y --setopt=install_weak_deps=0 --setopt=tsflags=nodocs openssl ca-certificates && \
+    microdnf clean all
+
+EXPOSE 8321
+USER 1001
+
+ENTRYPOINT ["/ogx-gateway"]

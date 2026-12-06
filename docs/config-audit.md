@@ -1,6 +1,6 @@
 # Config Audit: Operator CRD vs Upstream StackConfig
 
-**Current status:** all P0 and P1 issues have been fixed. #19 (add `file_processors` API) has been addressed
+**Current status:** all P0 and P1 issues have been fixed. #14 (`server.workers`), #15 (`server.registry_refresh_interval_seconds`), #16 (`server.host`), #18 (`connectors`), #19 (`file_processors`), #20 (`kv_postgres`), #21 (structured `sql_postgres`), #23 (`remote::gemini`), and #24 (`remote::anthropic`) have also been addressed.
 
 **Date:** 2026-06-09
 **Upstream ref:** `ogx-ai/ogx@main` — `src/ogx/core/datatypes.py` (`StackConfig`)

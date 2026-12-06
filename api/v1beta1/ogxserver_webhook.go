@@ -120,6 +120,13 @@ func collectValidationWarnings(r *OGXServer) admission.Warnings {
 				"This value is treated as false.")
 	}
 
+	if isGatewayRouteRequested(r) {
+		warnings = append(warnings,
+			"spec.network.gateway.enabled is not honored: OGX is internal-only (Praxis-fronted, "+
+				"spec.praxisMode.enabled: true) and the operator does not create a Gateway API HTTPRoute. "+
+				"This value is treated as false.")
+	}
+
 	// In Praxis mode the NetworkPolicy enforces the mandatory ingress lock-down (Praxis pods plus
 	// the operator namespace). Setting spec.network.policy.enabled: false disables the policy
 	// entirely, removing that lock-down and leaving OGX reachable by any co-located workload.
@@ -157,6 +164,13 @@ func isExternalAccessRequested(r *OGXServer) bool {
 	return r.Spec.Network != nil &&
 		r.Spec.Network.ExternalAccess != nil &&
 		r.Spec.Network.ExternalAccess.Enabled
+}
+
+// isGatewayRouteRequested reports whether spec.network.gateway.enabled is true.
+func isGatewayRouteRequested(r *OGXServer) bool {
+	return r.Spec.Network != nil &&
+		r.Spec.Network.Gateway != nil &&
+		r.Spec.Network.Gateway.Enabled
 }
 
 // isNetworkPolicyDisabled reports whether spec.network.policy.enabled is explicitly false.

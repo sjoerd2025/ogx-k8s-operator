@@ -646,3 +646,42 @@ func TestNetworkPolicyTransformer_LegacyModeUserIngressReplaces(t *testing.T) {
 	assert.NotContains(t, yamlStr, "kubernetes.io/metadata.name: operator-ns")
 	assert.NotContains(t, yamlStr, "praxis-gateway")
 }
+
+func TestNetworkPolicyTransformer_GatewayPeers(t *testing.T) {
+	np := renderNetworkPolicy(t, NetworkPolicyTransformerConfig{
+		InstanceName:      "test-instance",
+		ServicePort:       8321,
+		OperatorNamespace: "operator-ns",
+		PraxisMode:        false,
+		NetworkSpec: &ogxiov1beta1.NetworkSpec{
+			Gateway: &ogxiov1beta1.GatewayRouteConfig{
+				Enabled: true,
+				ParentRefs: []ogxiov1beta1.GatewayParentRef{
+					{Name: "agentgateway", Namespace: "agentgateway-system"},
+					{Name: "kgateway"},
+				},
+			},
+		},
+	})
+
+	require.NotEmpty(t, np.Spec.Ingress)
+	peers := np.Spec.Ingress[0].From
+
+	var foundCrossNS, foundSameNS bool
+	for _, peer := range peers {
+		if peer.PodSelector == nil {
+			continue
+		}
+		if peer.PodSelector.MatchLabels["gateway.networking.k8s.io/gateway-name"] == "agentgateway" &&
+			peer.NamespaceSelector != nil &&
+			peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] == "agentgateway-system" {
+			foundCrossNS = true
+		}
+		if peer.PodSelector.MatchLabels["gateway.networking.k8s.io/gateway-name"] == "kgateway" &&
+			peer.NamespaceSelector == nil {
+			foundSameNS = true
+		}
+	}
+	assert.True(t, foundCrossNS, "expected cross-namespace gateway data-plane peer for agentgateway")
+	assert.True(t, foundSameNS, "expected same-namespace gateway data-plane peer for kgateway")
+}

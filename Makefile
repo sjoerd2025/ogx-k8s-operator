@@ -163,6 +163,10 @@ lint-fix: golangci-lint ## Run golangci-lint fix against code.
 build: generate fmt vet ## Build manager binary.
 	go build -o bin/manager main.go
 
+.PHONY: build-gateway
+build-gateway: fmt vet ## Build standalone OGX API gateway binary.
+	go build -o bin/ogx-gateway ./cmd/gateway
+
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.
 	go run ./main.go

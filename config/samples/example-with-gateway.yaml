@@ -1,0 +1,30 @@
+# Sample OGXServer exposed via Kubernetes Gateway API (HTTPRoute).
+# Works with kgateway, agentgateway, and Envoy Gateway.
+apiVersion: ogx.io/v1beta1
+kind: OGXServer
+metadata:
+  name: ogxserver-gateway-sample
+spec:
+  distribution:
+    name: starter
+  connectors:
+    - connectorID: arcade
+      connectorType: mcp
+      url: https://api.arcade.dev/mcp/gw_example
+      authorization:
+        name: arcade-mcp-secret
+        key: token
+  network:
+    port: 8321
+    gateway:
+      enabled: true
+      parentRefs:
+        # Attach to an agentgateway, kgateway, or Envoy Gateway Gateway resource.
+        - name: agentgateway
+          namespace: agentgateway-system
+          sectionName: llm
+      hostnames:
+        - llm.example.com
+      pathPrefix: /
+  workload:
+    replicas: 1

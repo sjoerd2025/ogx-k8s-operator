@@ -42,6 +42,9 @@ package controllers
 // Ingress permissions - controller creates and manages ingresses for external access
 //+kubebuilder:rbac:groups=networking.k8s.io,resources=ingresses,verbs=get;list;watch;create;update;patch;delete
 
+// Gateway API HTTPRoute permissions - controller creates and manages HTTPRoutes for kgateway/agentgateway/Envoy Gateway
+//+kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=httproutes,verbs=get;list;watch;create;update;patch;delete
+
 // PodDisruptionBudget permissions - controller creates and manages voluntary disruption controls
 //+kubebuilder:rbac:groups=policy,resources=poddisruptionbudgets,verbs=get;list;watch;create;update;patch;delete
 

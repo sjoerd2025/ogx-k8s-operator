@@ -72,21 +72,76 @@ func expandKVBackend(kv *ogxiov1beta1.KVStorageSpec) map[string]interface{} {
 			cfg["password"] = fmt.Sprintf("${env.%s_STORAGE_KV_PASSWORD}", envVarPrefix)
 		}
 		return cfg
+	case "postgres":
+		return expandKVPostgresBackend(kv)
 	default: // sqlite
 		return defaultKVBackend()
 	}
 }
 
+func expandKVPostgresBackend(kv *ogxiov1beta1.KVStorageSpec) map[string]interface{} {
+	cfg := map[string]interface{}{
+		"type": "kv_postgres",
+		"host": kv.Host,
+	}
+	if kv.Port != nil {
+		cfg["port"] = *kv.Port
+	}
+	if kv.DB != "" {
+		cfg["db"] = kv.DB
+	}
+	if kv.User != "" {
+		cfg["user"] = kv.User
+	}
+	if kv.Password != nil {
+		cfg["password"] = fmt.Sprintf("${env.%s_STORAGE_KV_PASSWORD}", envVarPrefix)
+	}
+	if kv.TableName != "" {
+		cfg["table_name"] = kv.TableName
+	}
+	return cfg
+}
+
 func expandSQLBackend(sql *ogxiov1beta1.SQLStorageSpec) map[string]interface{} {
 	switch sql.Type {
 	case "postgres":
-		return map[string]interface{}{
-			"type":              "sql_postgres",
-			"connection_string": fmt.Sprintf("${env.%s_STORAGE_SQL_CONNECTION_STRING}", envVarPrefix),
-		}
+		return expandSQLPostgresBackend(sql)
 	default: // sqlite
 		return defaultSQLBackend()
 	}
+}
+
+func expandSQLPostgresBackend(sql *ogxiov1beta1.SQLStorageSpec) map[string]interface{} {
+	cfg := map[string]interface{}{
+		"type": "sql_postgres",
+	}
+	if sql.Host != "" && sql.ConnectionString == nil {
+		cfg["host"] = sql.Host
+		if sql.Port != nil {
+			cfg["port"] = *sql.Port
+		}
+		if sql.DB != "" {
+			cfg["db"] = sql.DB
+		}
+		if sql.User != "" {
+			cfg["user"] = sql.User
+		}
+		if sql.Password != nil {
+			cfg["password"] = fmt.Sprintf("${env.%s_STORAGE_SQL_PASSWORD}", envVarPrefix)
+		}
+	} else {
+		cfg["connection_string"] = fmt.Sprintf("${env.%s_STORAGE_SQL_CONNECTION_STRING}", envVarPrefix)
+	}
+	if sql.PoolSize != nil {
+		cfg["pool_size"] = *sql.PoolSize
+	}
+	if sql.MaxOverflow != nil {
+		cfg["max_overflow"] = *sql.MaxOverflow
+	}
+	if sql.PoolRecycle != nil {
+		cfg["pool_recycle"] = *sql.PoolRecycle
+	}
+	return cfg
 }
 
 func defaultKVBackend() map[string]interface{} {

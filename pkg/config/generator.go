@@ -132,9 +132,7 @@ func GeneratePraxisDefaultConfig(spec *ogxiov1beta1.OGXServerSpec, baseConfigDat
 		return nil, err
 	}
 	applyPraxisAuth(server)
-	if spec.Network != nil && spec.Network.Port != 0 {
-		server["port"] = spec.Network.Port
-	}
+	applyServerOverrides(server, spec)
 	cfg["server"] = server
 	applyPraxisVectorStoreMetadata(storageSection(cfg), hasVectorIOProvider(cfg))
 
@@ -254,6 +252,9 @@ func buildFinalConfig(
 		cfg["providers"] = serializeProviders(providers)
 	}
 	cfg["registered_resources"] = buildRegisteredResources(base, models)
+	if connectors := buildConnectorsSection(base, spec.Connectors); len(connectors) > 0 {
+		cfg["connectors"] = connectors
+	}
 	if base.VectorStores != nil {
 		cfg["vector_stores"] = base.VectorStores
 	}
@@ -320,6 +321,50 @@ func buildRegisteredResources(base *BaseConfig, userModels []ConfigModel) *Regis
 	return rr
 }
 
+func buildConnectorsSection(base *BaseConfig, userConnectors []ogxiov1beta1.ConnectorSpec) []interface{} {
+	if len(userConnectors) == 0 && len(base.Connectors) == 0 {
+		return nil
+	}
+	overridden := make(map[string]bool, len(userConnectors))
+	for _, c := range userConnectors {
+		overridden[c.ConnectorID] = true
+	}
+	out := make([]interface{}, 0, len(base.Connectors)+len(userConnectors))
+	for _, bc := range base.Connectors {
+		if id, ok := bc["connector_id"].(string); ok && overridden[id] {
+			continue
+		}
+		out = append(out, cloneMap(bc))
+	}
+	for _, c := range userConnectors {
+		out = append(out, serializeConnector(c))
+	}
+	return out
+}
+
+func serializeConnector(c ogxiov1beta1.ConnectorSpec) map[string]interface{} {
+	connType := c.ConnectorType
+	if connType == "" {
+		connType = "mcp"
+	}
+	entry := map[string]interface{}{
+		"connector_id":   c.ConnectorID,
+		"connector_type": connType,
+		"url":            c.URL,
+	}
+	if c.Authorization != nil {
+		entry["authorization"] = connectorAuthEnvVarRef(c.ConnectorID)
+	}
+	if len(c.Headers) > 0 {
+		headers := make(map[string]string, len(c.Headers))
+		for k, v := range c.Headers {
+			headers[k] = v
+		}
+		entry["headers"] = headers
+	}
+	return entry
+}
+
 func buildServerSection(base *BaseConfig, spec *ogxiov1beta1.OGXServerSpec, praxisMode bool) map[string]interface{} {
 	server := make(map[string]interface{})
 	for k, v := range base.Server {
@@ -328,12 +373,28 @@ func buildServerSection(base *BaseConfig, spec *ogxiov1beta1.OGXServerSpec, prax
 	if praxisMode {
 		applyPraxisAuth(server)
 	}
-	if spec.Network != nil && spec.Network.Port != 0 {
-		server["port"] = spec.Network.Port
-	} else if _, hasPort := server["port"]; !hasPort {
+	applyServerOverrides(server, spec)
+	if _, hasPort := server["port"]; !hasPort {
 		server["port"] = ogxiov1beta1.DefaultServerPort
 	}
 	return server
+}
+
+func applyServerOverrides(server map[string]interface{}, spec *ogxiov1beta1.OGXServerSpec) {
+	if spec.Network != nil {
+		if spec.Network.Host != "" {
+			server["host"] = spec.Network.Host
+		}
+		if spec.Network.Port != 0 {
+			server["port"] = spec.Network.Port
+		}
+	}
+	if spec.Workload != nil && spec.Workload.Workers != nil {
+		server["workers"] = *spec.Workload.Workers
+	}
+	if spec.RegistryRefreshIntervalSeconds != nil {
+		server["registry_refresh_interval_seconds"] = *spec.RegistryRefreshIntervalSeconds
+	}
 }
 
 func serverSection(cfg map[string]interface{}) (map[string]interface{}, error) {
